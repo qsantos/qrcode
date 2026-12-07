@@ -45,12 +45,12 @@ void qrc_decode(scanner_t* scanner)
 	// size
 	size_t s = scanner->s;
 
-	// finders
-	check_finder(scanner, 0, 0);
-	check_finder(scanner, s-7, 0);
-	check_finder(scanner, 0, s-7);
-
-	// version
+	// version (validated before reading any module)
+	if (s < 21)
+	{
+		fprintf(stderr, "Image too small\n");
+		exit(1);
+	}
 	size_t v = s - 17;
 	if (v % 4 != 0)
 	{
@@ -64,6 +64,13 @@ void qrc_decode(scanner_t* scanner)
 		exit(1);
 	}
 	scanner->v = v;
+
+	// finders
+	check_finder(scanner, 0, 0);
+	check_finder(scanner, s-7, 0);
+	check_finder(scanner, 0, s-7);
+
+	// version information
 	if (v >= 7)
 	{
 		bch_t version1 = 0;
