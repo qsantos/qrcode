@@ -40,6 +40,17 @@ static void check_finder(scanner_t* scanner, size_t i, size_t j)
 			exit(1);
 		}
 }
+// format and version information are stored twice: use whichever copy
+// could be decoded, and return -1 if none could or if they disagree
+static bch_t either_copy(bch_t copy1, bch_t copy2)
+{
+	if (copy1 < 0)
+		return copy2;
+	if (copy2 < 0)
+		return copy1;
+	return copy1 == copy2 ? copy1 : -1;
+}
+
 // read a value of n bits and check that it is at most max
 static unsigned int get_value(scanner_t* scanner, size_t n, unsigned int max)
 {
@@ -93,16 +104,17 @@ void qrc_decode(scanner_t* scanner)
 				version1 = 2*version1 + P(i, s-11+j);
 				version2 = 2*version2 + P(s-11+j, i);
 			}
-		version1 = bch_decode(bch_version_gen, version1 ^ bch_version_mask);
-		version2 = bch_decode(bch_version_gen, version2 ^ bch_version_mask);
+		version1 = bch_decode(bch_version_gen, version1 ^ bch_version_mask, 6);
+		version2 = bch_decode(bch_version_gen, version2 ^ bch_version_mask, 6);
 
-		if ((version1 < 0 && version2 < 0) || version1 != version2)
+		bch_t version = either_copy(version1, version2);
+		if (version < 0)
 		{
 			fprintf(stderr, "Version information corrupted\n");
 			exit(1);
 		}
 
-		if (version1 != (bch_t) v)
+		if (version != (bch_t) v)
 		{
 			fprintf(stderr, "Version information mismatches size\n");
 			exit(1);
@@ -121,7 +133,7 @@ void qrc_decode(scanner_t* scanner)
 	format1 = 2*format1 + P(7,8);
 	for (int i = 5; i >= 0; i--)
 		format1 = 2*format1 + P(i,8);
-	format1 = bch_decode(bch_format_gen, format1 ^ bch_format_mask);
+	format1 = bch_decode(bch_format_gen, format1 ^ bch_format_mask, 5);
 
 	// bottom-left and top-right
 	bch_t format2 = 0;
@@ -129,10 +141,10 @@ void qrc_decode(scanner_t* scanner)
 		format2 = 2*format2 + P(s-i,8);
 	for (int i = 8; i >= 1; i--)
 		format2 = 2*format2 + P(8,s-i);
-	format2 = bch_decode(bch_format_gen, format2 ^ bch_format_mask);
+	format2 = bch_decode(bch_format_gen, format2 ^ bch_format_mask, 5);
 
-	// checking validity
-	if ((format1 < 0 && format2 < 0) || format1 != format2)
+	bch_t format = either_copy(format1, format2);
+	if (format < 0)
 	{
 		fprintf(stderr, "Format information corrupted\n");
 		exit(1);
@@ -141,8 +153,8 @@ void qrc_decode(scanner_t* scanner)
 	// END format information
 
 
-	scanner->m = format1 & 0x7; // mask
-	scanner->c = code_to_ecl[format1 >> 3]; // Error Correction Level
+	scanner->m = format & 0x7; // mask
+	scanner->c = code_to_ecl[format >> 3]; // Error Correction Level
 
 	if (scanner->verbosity >= 1)
 		printf("Version %zu-%c (mask %d)\n", v, "LMQH"[scanner->c], scanner->m);

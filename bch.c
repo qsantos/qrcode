@@ -53,26 +53,14 @@ static int hamming_weight(bch_t code)
 	return __builtin_popcount(code);
 }
 
-bch_t bch_decode(bch_t g, bch_t code)
+// return the value of n_bits bits whose code word differs from code by at
+// most 3 bits, or -1 if there is none; there cannot be two such values
+// since any two code words differ by at least 7 bits (format information)
+// or 8 bits (version information)
+bch_t bch_decode(bch_t g, bch_t code, int n_bits)
 {
-	int n_bits = leading_bit(code) / 2;
-	int maxn = 1<<n_bits;
-
-	bch_t best_v = -1;
-	int   best_d = 64;
-	for (int v = 0; v < maxn; v++)
-	{
-		bch_t test = bch_encode(g, v);
-		int d = hamming_weight(code ^ test);
-		if (d < best_d)
-		{
-			best_v = v;
-			best_d = d;
-		}
-		else if (d == best_d) // conflict
-		{
-			best_v = -1;
-		}
-	}
-	return best_v;
+	for (bch_t v = 0; v < (1 << n_bits); v++)
+		if (hamming_weight(code ^ bch_encode(g, v)) <= 3)
+			return v;
+	return -1;
 }
