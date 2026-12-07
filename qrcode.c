@@ -16,7 +16,6 @@
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 \*/
 
-#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -33,24 +32,40 @@
 static char* readfile(FILE* f)
 {
 	size_t n = 0;
-	size_t a = 1;
-	char* ret = malloc(1);
-	assert(ret != NULL);
-	while (fread(ret+n, 1, a-n, f) == a-n)
+	size_t a = 1024;
+	char* ret = NULL;
+	while (1)
 	{
-		n = a;
-		a *= 2;
-		// Not a memory leak is realloc fail since we just terminate
+		// Not a memory leak if realloc fails since we just terminate
 		// cppcheck-suppress memleakOnRealloc
 		ret = realloc(ret, a);
-		assert(ret != NULL);
+		if (ret == NULL)
+		{
+			fprintf(stderr, "Could not allocate memory\n");
+			exit(1);
+		}
+		n += fread(ret + n, 1, a - 1 - n, f); // keep room for the final '\0'
+		if (n < a - 1)
+			break;
+		a *= 2;
+	}
+	if (ferror(f))
+	{
+		fprintf(stderr, "Could not read file\n");
+		exit(1);
+	}
+	ret[n] = '\0';
+	if (strlen(ret) != n)
+	{
+		fprintf(stderr, "Cannot encode NUL characters\n");
+		exit(1);
 	}
 	return ret;
 }
 static void usage(char* name)
 {
 	fprintf(stderr,
-		"Usage: %s [option] action [data]\n"
+		"Usage: %s [option]... action [--] [data]\n"
 		"QR-Code decoder\n"
 		"\n"
 		"  -V, --version       display the version of this program\n"
@@ -71,20 +86,35 @@ int main(int argc, char** argv)
 	int curarg = 1;
 	int action = 0; // 1 = encode string, 2 = encode file, 3 = decode file
 	const char* data = NULL;
+	int end_of_options = 0;
 	while (curarg < argc)
 	{
 		const char* arg = argv[curarg++];
 
-		if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0)
+		if (end_of_options || arg[0] != '-')
+		{
+			if (data != NULL)
+			{
+				fprintf(stderr, "Too many arguments\n");
+				usage(argv[0]);
+				exit(1);
+			}
+			data = arg;
+		}
+		else if (strcmp(arg, "--") == 0)
+		{
+			end_of_options = 1;
+		}
+		else if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0)
 		{
 			usage(argv[0]);
-			exit(1);
+			exit(0);
 		}
 		else if (strcmp(arg, "--version") == 0 || strcmp(arg, "-V") == 0)
 		{
 			fprintf(stderr, "qrdecoder version 0.1\n");
 			fprintf(stderr, "Compiled on %s at %s\n", __DATE__, __TIME__);
-			exit(1);
+			exit(0);
 		}
 		else if (strcmp(arg, "--verbose") == 0 || strcmp(arg, "-v") == 0)
 		{
@@ -108,8 +138,9 @@ int main(int argc, char** argv)
 		}
 		else
 		{
-			data = arg;
-			break;
+			fprintf(stderr, "Unknown option '%s'\n", arg);
+			usage(argv[0]);
+			exit(1);
 		}
 	}
 
@@ -136,6 +167,8 @@ int main(int argc, char** argv)
 			exit(1);
 		}
 		char* str = readfile(f);
+		if (f != stdin)
+			fclose(f);
 		qrc_encode(&scanner, str);
 		free(str);
 	}
@@ -148,6 +181,8 @@ int main(int argc, char** argv)
 			exit(1);
 		}
 		load_pbm(&scanner, f);
+		if (f != stdin)
+			fclose(f);
 		qrc_decode(&scanner);
 	}
 
