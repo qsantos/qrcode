@@ -43,7 +43,7 @@ struct scanner
 	size_t block_dataw;   // number of its data words
 
 	// block buffer
-	byte   block_data[163]; // max block length is 163
+	byte   block_data[153]; // max block length is 153
 	size_t block_curbyte;
 	size_t block_curbit;
 	size_t bits_left;     // data bits not read yet
