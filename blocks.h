@@ -22,6 +22,6 @@
 #include "scanner.h"
 
 unsigned int get_bits(scanner_t* scanner, size_t n);
-void         put_bits(scanner_t* scanner, size_t n, const char* stream);
+void         put_bits(scanner_t* scanner, const char* stream); // all data codewords
 
 #endif

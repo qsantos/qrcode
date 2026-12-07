@@ -31,10 +31,10 @@ typedef struct stream stream_t;
 
 struct stream
 {
-	int   a; // available memory (bytes)
-	int   n; // used memory (bytes)
-	char  b; // available bits in last byte
-	char* d; // data
+	size_t a; // available memory (bytes)
+	size_t n; // used memory (bytes)
+	char   b; // available bits in last byte
+	char*  d; // data
 
 	size_t vr; // version range 0 = 1-9, 1 = 10-26, 2 = 27-40
 };
@@ -55,8 +55,7 @@ static void push_bit(stream_t* stream, char bit)
 {
 	if (stream->b == 0)
 	{
-		stream->n++;
-		if (stream->n >= stream->a)
+		if (stream->n == stream->a)
 		{
 			stream->a = stream->a ? 2*stream->a : 1;
 			stream->d = realloc(stream->d, stream->a);
@@ -66,11 +65,11 @@ static void push_bit(stream_t* stream, char bit)
 				exit(1);
 			}
 		}
-		stream->d[stream->n] = 0;
+		stream->d[stream->n++] = 0;
 		stream->b = 8;
 	}
 	stream->b--;
-	stream->d[stream->n] |= bit << stream->b;
+	stream->d[stream->n-1] |= bit << stream->b;
 }
 
 static void push_bits(stream_t* stream, size_t n, int v)
@@ -137,7 +136,7 @@ static void push_segment(stream_t* stream, int enc, size_t n, const char* str)
 #define PUSH(E,N) {push_segment(stream,E,N,data); data += (N);}
 static void encode_in_range(stream_t* stream, const char* data)
 {
-	stream->n = -1;
+	stream->n = 0;
 	stream->b = 0;
 
 	size_t n_numer = 0;
@@ -161,7 +160,7 @@ static void encode_in_range(stream_t* stream, const char* data)
 				}
 				else
 				{
-					PUSH(4, n_byte-n_alpha)
+					PUSH(4, n_byte-n_numer)
 				}
 				PUSH(1, n_numer)
 				n_alpha = 0;
@@ -214,10 +213,6 @@ static void encode_in_range(stream_t* stream, const char* data)
 
 	// Ignore PUSH incrementing data pointer event if it is not used afterwards
 	(void) data;
-
-	push_bits(stream, 4, 0);
-	push_bits(stream, 0, stream->b);
-	stream->n++;
 }
 
 static int size_to_version(int ecl, size_t n)
@@ -266,6 +261,7 @@ static void set_format(scanner_t* scanner, int ecl, byte mask)
 	// bottom-left and top-right
 	format = copy;
 	size_t s = scanner->s;
+	P(s-8, 8) = 1; // dark module
 	for (int i = 1; i <= 8; i++)
 	{
 		P(8, s-i) = format & 1;
@@ -304,6 +300,16 @@ void qrc_encode(scanner_t* scanner, const char* data)
 		stream.vr = vr;
 	}
 	scanner->v = v;
+
+	// END marker, which is cut short when the symbol is full
+	size_t capacity = data_codewords(v, scanner->c);
+	if (stream.n < capacity)
+		push_bits(&stream, 4, 0);
+
+	// fill the remaining codewords with alternating pad codewords
+	stream.b = 0; // the rest of the current byte is left as zeros
+	for (size_t i = 0; stream.n < capacity; i++)
+		push_bits(&stream, 8, i % 2 ? 0x11 : 0xEC);
 
 	// compute size
 	size_t s = 17 + 4*v;
@@ -356,7 +362,8 @@ void qrc_encode(scanner_t* scanner, const char* data)
 	}
 
 	// write data to image
-	put_bits(scanner, stream.n, stream.d);
+	put_bits(scanner, stream.d);
+	free(stream.d);
 
 	// select a mask
 	byte best_m = 0;
