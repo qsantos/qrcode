@@ -18,6 +18,9 @@
 
 #include "modules.h"
 
+#include <stdlib.h>
+#include <string.h>
+
 #include "data.h"
 
 
@@ -129,55 +132,71 @@ byte mask_if_content(scanner_t* scanner, byte m, size_t i, size_t j)
 		bit ^= mask(m, i, j);
 	return bit;
 }
+// whether the modules from..to-1 of a line are all light
+// (modules outside the symbol are light)
+static int all_light(const byte* line, int s, int from, int to)
+{
+	for (int k = from; k < to; k++)
+		if (0 <= k && k < s && line[k])
+			return 0;
+	return 1;
+}
+
+// penalty of a single row or column, for rules N_1 and N_3
+static int line_penalty(const byte* line, int s)
+{
+	int score = 0;
+
+	// N_1: 3 for each run of 5 modules of the same color,
+	// plus 1 for each additional module
+	int run = 1;
+	for (int k = 1; k <= s; k++)
+	{
+		if (k < s && line[k] == line[k-1])
+		{
+			run++;
+			continue;
+		}
+		if (run >= 5)
+			score += 3 + (run - 5);
+		run = 1;
+	}
+
+	// N_3: 40 for each 1:1:3:1:1 pattern (like in finder patterns)
+	// preceded or followed by 4 light modules
+	static const byte pattern[7] = { 1,0,1,1,1,0,1 };
+	for (int k = 0; k + 7 <= s; k++)
+	{
+		if (memcmp(line + k, pattern, 7) != 0)
+			continue;
+		if (all_light(line, s, k - 4, k))
+			score += 40;
+		if (all_light(line, s, k + 7, k + 11))
+			score += 40;
+	}
+
+	return score;
+}
+
 #define B(i,j) mask_if_content(scanner, m, i, j)
 int mask_grade(scanner_t* scanner, byte m)
 {
-	// ugly, but fast enough
-
 	size_t s = scanner->s;
 	int score = 0;
 
-	// N_1
-	// rows
+	// N_1 and N_3
+	byte line[177];
 	for (size_t i = 0; i < s; i++)
 	{
-		byte cur_color = 0;
-		size_t n_cons = 0;
+		// row
 		for (size_t j = 0; j < s; j++)
-		{
-			byte bit = B(i,j);
+			line[j] = B(i,j);
+		score += line_penalty(line, s);
 
-			if (bit != cur_color)
-			{
-				n_cons = 0;
-				cur_color = bit;
-			}
-			else if (n_cons == 5)
-				score += 3;
-			else if (n_cons > 5)
-				score++;
-			n_cons++;
-		}
-	}
-	// columns
-	for (size_t j = 0; j < s; j++)
-	{
-		byte cur_color = 0;
-		size_t n_cons = 0;
-		for (size_t i = 0; i < s; i++)
-		{
-			byte bit = B(i,j);
-
-			if (bit != cur_color)
-			{
-				n_cons = 0;
-				cur_color = bit;
-			}
-			else if (n_cons == 5)
-				score += 3;
-			else if (n_cons > 5)
-			n_cons++;
-		}
+		// column
+		for (size_t j = 0; j < s; j++)
+			line[j] = B(j,i);
+		score += line_penalty(line, s);
 	}
 
 	// N_2
@@ -193,48 +212,15 @@ int mask_grade(scanner_t* scanner, byte m)
 				score += 3;
 		}
 
-	// N_3
-	// considering what we have done, quadratic time is not that bad
-	for (size_t i = 0; i < s; i++)
-		for (size_t j = 0; j < s-6; j++)
-		{
-			byte bit0 = B(i, j+0);
-			byte bit1 = B(i, j+1);
-			byte bit2 = B(i, j+2);
-			byte bit3 = B(i, j+3);
-			byte bit4 = B(i, j+4);
-			byte bit5 = B(i, j+5);
-			byte bit6 = B(i, j+6);
-			if (bit0 && !bit1 && bit2 && bit3 && bit4 && !bit5 && bit6)
-				score += 40;
-		}
-	for (size_t j = 0; j < s; j++)
-		for (size_t i = 0; i < s-6; i++)
-		{
-			byte bit0 = B(i+0, j);
-			byte bit1 = B(i+1, j);
-			byte bit2 = B(i+2, j);
-			byte bit3 = B(i+3, j);
-			byte bit4 = B(i+4, j);
-			byte bit5 = B(i+5, j);
-			byte bit6 = B(i+6, j);
-			if (bit0 && !bit1 && bit2 && bit3 && bit4 && !bit5 && bit6)
-				score += 40;
-		}
-
 	// N_4
-	// ratio is an integer value between 0 and 20
-	// the middle is 10 and each unit maps to 5%
-	size_t n_dark = 0;
+	// 10 for each full 5% of deviation from 50% of dark modules
+	int n_dark = 0;
 	for (size_t i = 0; i < s; i++)
 		for (size_t j = 0; j < s; j++)
 			if (B(i,j))
 				n_dark++;
-	int ratio = (20 * n_dark) / (s*s);
-	int k = ratio - 10;
-	if (k < 0)
-		k = -k;
-	score += 10 * k;
+	int n_total = s*s;
+	score += 10 * (abs(20*n_dark - 10*n_total) / n_total);
 
 	return score;
 }
