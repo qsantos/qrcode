@@ -19,6 +19,8 @@
 #ifndef DATA_H
 #define DATA_H
 
+#include <stddef.h>
+
 // 7 by 7 matrix representing the
 // finder pattern found in each corner
 extern const unsigned char pattern_finder[7][7];
@@ -68,5 +70,8 @@ struct TwoBlockRuns {
 
 // row at index (4 * version + error_correction_level) describes the two runs of blocks
 extern const struct TwoBlockRuns block_sizes[164];
+
+// number of data codewords for version v and error correction level c
+size_t data_codewords(size_t v, int c);
 
 #endif

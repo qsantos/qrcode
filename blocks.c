@@ -124,6 +124,13 @@ static void get_block(scanner_t* scanner)
 
 unsigned int get_bits(scanner_t* scanner, size_t n)
 {
+	if (n > scanner->bits_left)
+	{
+		fprintf(stderr, "Data runs past the end of the symbol\n");
+		exit(1);
+	}
+	scanner->bits_left -= n;
+
 	if (!scanner->block_cur)
 		get_block(scanner);
 

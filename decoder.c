@@ -40,6 +40,18 @@ static void check_finder(scanner_t* scanner, size_t i, size_t j)
 			exit(1);
 		}
 }
+// read a value of n bits and check that it is at most max
+static unsigned int get_value(scanner_t* scanner, size_t n, unsigned int max)
+{
+	unsigned int c = get_bits(scanner, n);
+	if (c > max)
+	{
+		fprintf(stderr, "Invalid value '%u' in data\n", c);
+		exit(1);
+	}
+	return c;
+}
+
 void qrc_decode(scanner_t* scanner)
 {
 	// size
@@ -137,33 +149,41 @@ void qrc_decode(scanner_t* scanner)
 
 	// decode data
 	scanner->block_cur = 0;
+	scanner->bits_left = 8 * data_codewords(v, scanner->c);
 	while (1)
 	{
-		byte enc = get_bits(scanner, 4);
-		size_t len = get_bits(scanner, lenbits[enc][version_range[v]]);
-
-		if (enc == 0) // END
-		{
+		// the END marker can be omitted when there is no room left for it
+		if (scanner->bits_left < 4)
 			break;
+
+		byte enc = get_bits(scanner, 4);
+		if (enc == 0) // END
+			break;
+		if (enc != 1 && enc != 2 && enc != 4)
+		{
+			fprintf(stderr, "Unsupported encoding '%u'\n", enc);
+			exit(1);
 		}
-		else if (enc == 1) // numeric
+
+		size_t len = get_bits(scanner, lenbits[enc][version_range[v]]);
+		if (enc == 1) // numeric
 		{
 			for (; len>=3; len-=3)
 			{
-				unsigned int c = get_bits(scanner, 10);
+				unsigned int c = get_value(scanner, 10, 999);
 				printf("%u", (c/100) % 10);
 				printf("%u", (c/ 10) % 10);
 				printf("%u", (c/  1) % 10);
 			}
 			if (len == 2)
 			{
-				unsigned int c = get_bits(scanner, 7);
+				unsigned int c = get_value(scanner, 7, 99);
 				printf("%u", c/10);
 				printf("%u", c%10);
 			}
 			else if (len == 1)
 			{
-				unsigned int c = get_bits(scanner, 4);
+				unsigned int c = get_value(scanner, 4, 9);
 				printf("%u", c);
 			}
 		}
@@ -171,28 +191,23 @@ void qrc_decode(scanner_t* scanner)
 		{
 			for (; len >= 2; len-=2)
 			{
-				unsigned int c = get_bits(scanner, 11);
+				unsigned int c = get_value(scanner, 11, 45*45 - 1);
 				printf("%c", charset_alpha[c/45]);
 				printf("%c", charset_alpha[c%45]);
 			}
 			if (len == 1)
 			{
-				unsigned int c = get_bits(scanner, 6);
+				unsigned int c = get_value(scanner, 6, 44);
 				printf("%c", charset_alpha[c]);
 			}
 		}
-		else if (enc == 4) // Shift JIS
+		else // byte
 		{
 			for (size_t i = 0; i < len; i++)
 			{
 				byte c = get_bits(scanner, 8);
 				printf("%c", c);
 			}
-		}
-		else
-		{
-			fprintf(stderr, "Unsupported encoding '%u'\n", enc);
-			exit(1);
 		}
 	}
 	printf("\n");

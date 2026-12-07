@@ -57,7 +57,7 @@ const unsigned char lenbits[5][3] = // [encoding][version range]
 	{ 10, 12, 14, }, // numeric
 	{  9, 11, 13, }, // alphanumeric
 	{ 0 },
-	{  8, 16, 16, }, // Shift JIS
+	{  8, 16, 16, }, // byte
 };
 
 const unsigned long bch_format_gen   = 0x537;
@@ -318,3 +318,10 @@ const struct TwoBlockRuns block_sizes[164] =
 	{ {34, 54, 24},  {34, 55, 25} },
 	{ {20, 45, 25},  {61, 46, 16} },
 };
+
+size_t data_codewords(size_t v, int c)
+{
+	struct TwoBlockRuns runs = block_sizes[4 * v + c];
+	return runs.first.n_blocks * runs.first.data_codewords_per_block
+	     + runs.second.n_blocks * runs.second.data_codewords_per_block;
+}
