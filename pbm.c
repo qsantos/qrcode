@@ -18,8 +18,8 @@
 
 #include "pbm.h"
 
+#include <ctype.h>
 #include <stdlib.h>
-#include <string.h>
 
 
 
@@ -27,66 +27,66 @@
 
 
 
-static byte nextint(FILE* f);
-static byte nextbit(FILE* f, byte* buf, size_t* buf_avail);
+// the largest QR-code (version 40) is 177 modules wide
+#define MAX_SIZE 177
 
-static byte nextint(FILE* f)
+static void fail(const char* msg)
 {
-	char c;
-	do
+	fprintf(stderr, "%s\n", msg);
+	exit(1);
+}
+
+// return the next character that is not whitespace or part of a comment
+static int next_token_char(FILE* f)
+{
+	while (1)
 	{
-		if (feof(f))
-		{
-			fprintf(stderr, "Unexpected end of file\n");
-			exit(1);
-		}
-		c = fgetc(f);
-
-		if (c != '#')
-			continue;
-
-		// skip comments
-		do
-		{
-			if (feof(f))
-			{
-				fprintf(stderr, "Unexpected end of file in comment\n");
-				exit(1);
-			}
-			c = fgetc(f);
-		}
-		while (c != '\n');
-
-	} while (strchr(" \n\r", c));
-
-	if (!('0' <= c && c <= '9'))
-	{
-		fprintf(stderr, "Unexpected character '%c'\n", c);
-		exit(1);
+		int c = fgetc(f);
+		if (c == '#') // skip comments
+			while (c != '\n' && c != EOF)
+				c = fgetc(f);
+		if (c == EOF)
+			fail("Unexpected end of file");
+		if (!isspace(c))
+			return c;
 	}
+}
 
-	byte res = 0;
-	while ('0' <= c && c <= '9')
+// read the width or the height of the image
+static size_t read_size(FILE* f)
+{
+	int c = next_token_char(f);
+	if (!isdigit(c))
+		fail("Expected a number in PBM header");
+
+	size_t res = 0;
+	while (isdigit(c))
 	{
-		res *= 10;
-		res += c - '0';
-		if (feof(f))
-			break;
+		res = 10*res + (c - '0');
+		if (res > MAX_SIZE)
+			fail("Image too large");
 		c = fgetc(f);
 	}
+	// the single whitespace character after the number has been consumed
 	return res;
 }
 
-static byte nextbit(FILE* f, byte* buf, size_t* buf_avail)
+// read a pixel of a plain PBM file (P1); whitespace between pixels is optional
+static byte read_plain_pixel(FILE* f)
+{
+	int c = next_token_char(f);
+	if (c != '0' && c != '1')
+		fail("Expected 0 or 1 for a pixel");
+	return c - '0';
+}
+
+// read a pixel of a raw PBM file (P4)
+static byte read_raw_pixel(FILE* f, byte* buf, size_t* buf_avail)
 {
 	if (!*buf_avail)
 	{
 		if (fread(buf, 1, 1, f) != 1)
-		{
-			fprintf(stderr, "Unexpected %s\n",
-				feof(f) ? "end of file" : "error reading file");
-			exit(1);
-		}
+			fail(feof(f) ? "Unexpected end of file" : "Error reading file");
 		*buf_avail = 8;
 	}
 	return (*buf >> (--(*buf_avail))) & 1;
@@ -94,11 +94,12 @@ static byte nextbit(FILE* f, byte* buf, size_t* buf_avail)
 
 void load_pbm(scanner_t* scanner, FILE* f)
 {
-	fgetc(f); // reads 'P'
-	char format = fgetc(f); // reads format (1-6)
+	if (fgetc(f) != 'P')
+		fail("Not a PBM file");
+	int format = fgetc(f); // reads format (1-6)
 
-	byte w = nextint(f);
-	byte h = nextint(f);
+	size_t w = read_size(f);
+	size_t h = read_size(f);
 
 	if (w != h)
 	{
@@ -120,7 +121,7 @@ void load_pbm(scanner_t* scanner, FILE* f)
 	{
 		for (size_t i = 0; i < h; i++)
 		for (size_t j = 0; j < w; j++)
-			P(i, j) = nextint(f);
+			P(i, j) = read_plain_pixel(f);
 	}
 	else if (format == '4')
 	{
@@ -129,7 +130,7 @@ void load_pbm(scanner_t* scanner, FILE* f)
 		for (size_t i = 0; i < h; i++)
 		{
 			for (size_t j = 0; j < w; j++)
-				P(i, j) = nextbit(f, &buf, &buf_avail);
+				P(i, j) = read_raw_pixel(f, &buf, &buf_avail);
 			buf_avail = 0;
 		}
 	}
