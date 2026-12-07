@@ -23,11 +23,15 @@ static int hamming_weight(bch_t code);
 
 static int leading_bit(unsigned int x)
 {
+	if (x == 0)
+		return -1;
 	return 31 - __builtin_clz(x);
 }
 
 bch_t bch_check(bch_t g, bch_t code)
 {
+	if (code == 0)
+		return 0;
 	int ncode = leading_bit(code);
 	int ngen  = leading_bit(g);
 	bch_t mask = 1 << ncode;
