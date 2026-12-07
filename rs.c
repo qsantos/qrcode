@@ -31,7 +31,7 @@
 
 // BEGIN local function prototypes
 
-static byte max(byte a, byte b);
+static size_t max(size_t a, size_t b);
 
 //
 // Galois Field operations
@@ -64,7 +64,7 @@ static void rs_correct_errata  (poly_t* msg, poly_t* synd, poly_t* pos);
 static byte gf_exp[512] = {0};
 static byte gf_log[256] = {0};
 
-static byte max(byte a, byte b)
+static size_t max(size_t a, size_t b)
 {
 	return a >= b ? a : b;
 }
@@ -107,7 +107,7 @@ static void gf_poly_scale(poly_t* r, poly_t* p, byte x)
 
 static void gf_poly_add(poly_t* dest, poly_t* p, poly_t* q)
 {
-	poly_t r;
+	poly_t r = { 0, {0} };
 
 	size_t d = max(p->d, q->d);
 	for (size_t i = 0; i <= p->d; i++)
@@ -232,12 +232,14 @@ static byte rs_find_error(poly_t* msg, poly_t* synd, poly_t* pos)
 	return 0;
 }
 
+// the result is a polynomial in x^2: only the odd powers of p are kept
+// (in GF(2^8), the derivative of x^k is x^(k-1) when k is odd, 0 otherwise)
 static void rs_fderivative(poly_t* r, poly_t* p)
 {
 	size_t i = p->d&1 ? 0 : 1;
 	for (; i < p->d; i+=2)
 		r->c[i/2] = p->c[i];
-	r->d = p->d/2;
+	r->d = (p->d - 1) / 2; // number of odd powers in p, minus one
 }
 
 static void rs_correct_errata(poly_t* msg, poly_t* synd, poly_t* pos)
